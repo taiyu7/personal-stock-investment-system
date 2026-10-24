@@ -4,6 +4,7 @@ from apps.dashboard.components import layout
 from apps.dashboard.components.layout import SIDEBAR_PAGES
 from apps.dashboard.components.market_cards import get_recent_trading_rows
 from pathlib import Path
+from datetime import date
 
 from apps.dashboard.views.research_source_analysis import (
     ANALYSIS_PROVIDER_OPTIONS,
@@ -13,6 +14,7 @@ from apps.dashboard.views.research_source_analysis import (
     _existing_media_candidates,
     _option_value,
     _safe_media_error,
+    build_advanced_transcript_stem,
     build_browser_asr_input,
 )
 
@@ -91,9 +93,13 @@ def test_research_source_analysis_supports_transcript_json_and_provider_choice()
 
 
 def test_research_source_analysis_supports_browser_asr_provider_choice():
-    assert TRANSCRIPTION_PROVIDER_OPTIONS["只產生 WAV"] == "none"
-    assert TRANSCRIPTION_PROVIDER_OPTIONS["OpenAI"] == "openai"
-    assert TRANSCRIPTION_PROVIDER_OPTIONS["OpenVINO"] == "openvino"
+    assert TRANSCRIPTION_PROVIDER_OPTIONS == {"OpenAI": "openai", "OPENVINO(本機)": "openvino"}
+
+
+def test_advanced_transcript_name_matches_quick_mode_date_and_title_shape():
+    assert build_advanced_transcript_stem("台股盤勢", "", today=date(2026, 10, 24)) == "20261024-台股盤勢-逐字稿"
+    assert build_advanced_transcript_stem("理財達人秀", "", today=date(2026, 10, 23)) == "20261023-理財達人秀-逐字稿"
+    assert build_advanced_transcript_stem("台股盤勢", "自訂名稱", today=date(2026, 10, 24)) == "自訂名稱"
 
 
 def test_research_source_analysis_checks_asr_status_without_import_result_helper():
@@ -102,7 +108,7 @@ def test_research_source_analysis_checks_asr_status_without_import_result_helper
 
 
 def test_research_source_analysis_falls_back_when_segmented_control_returns_none():
-    assert _option_value(TRANSCRIPTION_PROVIDER_OPTIONS, None, "OpenAI") == "openai"
+    assert _option_value(TRANSCRIPTION_PROVIDER_OPTIONS, None, "OPENVINO(本機)") == "openvino"
     assert _option_value(INPUT_KIND_OPTIONS, None, "手動文字／逐字稿") == "manual_text"
     assert _option_value(ANALYSIS_PROVIDER_OPTIONS, "OpenAI", "本機規則 fallback") == "openai"
 
