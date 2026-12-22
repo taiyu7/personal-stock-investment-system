@@ -369,7 +369,8 @@ class _PageUrlYtDlpMediaDownloader(YtDlpMediaDownloader):
     page_url: str = ""
 
     def download(self, media_request, output_dir: Path):
-        return super().download(replace(media_request, download_url=self.page_url), output_dir)
+        # Headers captured from a playback stream must not be sent to the YouTube page.
+        return super().download(replace(media_request, download_url=self.page_url, headers=()), output_dir)
 
 
 def _default_transcriber(source_input: BrowserSessionAsrInput) -> SpeechToTextClient | None:

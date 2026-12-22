@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Callable
 
 from personal_stock_investment_system.research.asr import AsrTranscriptSegment, AsrTranscriptionResult
+from personal_stock_investment_system.research.media import YT_DLP_COMMAND
 from personal_stock_investment_system.research.youtube import parse_youtube_video_id
 
 
@@ -42,7 +43,7 @@ def fetch_youtube_captions(
         return CaptionFetchResult(error="不是 YouTube 影片網址。")
     work_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="psis-captions-", dir=work_dir) as directory:
-        common = ["yt-dlp", "--ignore-config", "--no-playlist", "--skip-download"]
+        common = [*YT_DLP_COMMAND, "--ignore-config", "--no-playlist", "--skip-download"]
         if cookies_from_browser:
             common.extend(("--cookies-from-browser", cookies_from_browser))
         if remote_components:

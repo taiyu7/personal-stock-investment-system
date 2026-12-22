@@ -101,7 +101,7 @@ Dashboard 只負責畫面與互動。行情取得、資料正規化、市場判�
 
 「影音生成摘要報告」頁面分為三個分頁：
 
-1. **快速產生報告**：輸入影片連結、日期與名稱，可循序處理多支影片；優先使用可用中文字幕，沒有時再做 OpenAI 音訊轉錄，並產生個別報告；至少一份成功時嘗試產生統計報告。需要 OpenAI API key。
+1. **快速產生報告**：輸入影片連結、日期與名稱，可循序處理多支影片；優先使用可用中文字幕，沒有時再做 OpenAI 音訊轉錄，並產生個別報告；至少一份成功時嘗試產生統計報告。需要 OpenAI API key。Windows 本機可透過「會員影片登入」以專用 Chrome 設定檔登入有權觀看的帳號；快速模式和進階模式使用同一份登入資料。這條會員影片路線已接上，但完整「會員影片 → 報告」仍待人工驗收；Docker 不會沿用 Windows 的登入資料。
 2. **產生統計分析報告**：手動選取一份或多份固定研究報告，使用指定 OpenAI 模型產生有來源依據的統計摘要。
 3. **進階模式**：第一步取得逐字稿，第二步產生研究報告，兩段可收合；提供轉錄工具、研究彙整 provider、瀏覽器與輸出位置設定。
 
@@ -312,7 +312,7 @@ result = build_local_audio_research_source(
 
    若 PowerShell 的執行原則阻止啟用，請依自己電腦的安全政策處理；不要為了啟動本專案永久放寬全系統政策。安裝 `dev` extra 是為了本機執行測試；只使用介面時可省略。
 
-2. 若要處理影片，在 Windows 安裝 FFmpeg、Chrome 與相容的 ChromeDriver，並確認 `ffmpeg -version`、`yt-dlp --version` 可在這個 PowerShell 執行。YouTube 解析若提示缺少 JavaScript runtime，另安裝 yt-dlp 支援的 runtime（例如 Deno），確認命令在 PATH；`ejs:github` 不是 runtime。本機所需工具不會因 `pip install` 自動全部備齊。ChromeDriver 路徑應填這台電腦的實際位置；欄位留空時 Selenium 會嘗試自行管理 Driver。會員影片還需要在**本機**以有權觀看的帳號登入瀏覽器，不能依賴 Docker 的乾淨 Chromium，也不要複製或提交別台電腦的 cookie。
+2. 若要處理影片，在 Windows 安裝 FFmpeg 與 Chrome，並確認 `ffmpeg -version`、`python -m yt_dlp --version` 可在啟動 Dashboard 的虛擬環境中執行。YouTube 解析若提示缺少 JavaScript runtime，另安裝 yt-dlp 支援的 runtime（例如 Deno），確認命令在 PATH；`ejs:github` 不是 runtime。本機所需工具不會因 `pip install` 自動全部備齊。ChromeDriver 預設留空，由 Selenium 嘗試取得與 Chrome 相容的版本；自動取得失敗時才手動指定。會員影片還需要在**本機**的「會員影片登入」視窗登入有權觀看的帳號，登入後先關閉該視窗再產生報告；Docker 的乾淨 Chromium 不會沿用這份登入資料。
 
 3. 若要使用 OpenAI，將 API key 放進**目前 PowerShell 程序**的環境變數，再啟動 Dashboard。輸入不會回顯，也不會將 key 寫入 PowerShell 指令歷史：
 
@@ -555,13 +555,11 @@ OpenAI Audio API 有上傳大小與長音訊限制；即使先壓縮，長音訊
 ```powershell
 psis-browser-asr "https://www.youtube.com/watch?v=..." `
   --chrome-user-data-dir "data\local\psis-browser-asr-debug-profile" `
-  --chrome-binary-path "<chrome-binary-path>" `
-  --chromedriver-path "data\local\chromedriver\chromedriver-win64\chromedriver.exe" `
   --output-stem youtube-member-test `
   --settle-seconds 3 `
   --playback-wait-seconds 20 `
   --yt-dlp-download-page-url `
-  --yt-dlp-cookies-from-browser "chrome:<chrome-profile-for-cookies>" `
+  --yt-dlp-cookies-from-browser "chrome:<same-chrome-user-data-dir>\Default" `
   --yt-dlp-remote-components ejs:github
 ```
 

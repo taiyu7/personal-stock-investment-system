@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 import re
 import multiprocessing
+import shutil
+import subprocess
 from queue import Empty
 from io import BytesIO
 from dataclasses import replace
@@ -78,20 +80,22 @@ DEFAULT_BROWSER_ASR_SETTINGS = {
     "headless": True,
     "yt_dlp_cookies_from_browser": "",
     "yt_dlp_remote_components": "ejs:github",
-    "openvino_model_dir": r"data\local\openvino\breeze-asr-25-fp32",
+    "openvino_model_dir": "data/local/openvino/breeze-asr-25-fp32",
     "openvino_device": "GPU",
     "language": "zh",
     "settle_seconds": 3.0,
     "playback_wait_seconds": 20.0,
 }
 
+WINDOWS_BROWSER_PROFILE = Path(__file__).resolve().parents[3] / "data" / "local" / "psis-browser-asr-debug-profile"
+
 WINDOWS_BROWSER_ASR_SETTINGS = {
     **DEFAULT_BROWSER_ASR_SETTINGS,
-    "chrome_user_data_dir": r"data\local\psis-browser-asr-debug-profile",
-    "chrome_binary_path": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-    "chromedriver_path": r"data\local\chromedriver\chromedriver-win64\chromedriver.exe",
+    "chrome_user_data_dir": str(WINDOWS_BROWSER_PROFILE),
+    "chrome_binary_path": "",
+    "chromedriver_path": "",
     "headless": False,
-    "yt_dlp_cookies_from_browser": r"chrome:C:\Users\taiyu\AppData\Local\psis-browser-asr-profile\Default",
+    "yt_dlp_cookies_from_browser": f"chrome:{WINDOWS_BROWSER_PROFILE / 'Default'}",
 }
 
 QUICK_REPORT_TIMELINE_STEPS = (
@@ -291,6 +295,16 @@ def _render_statistical_report_page() -> None:
 def _render_quick_video_report_page() -> None:
     st.markdown("#### 快速產生報告")
     st.caption("優先使用 YouTube zh-TW 字幕；沒有時使用簡體中文字幕並轉為繁體。兩者都沒有才使用 OpenAI 音訊轉錄。研究彙整固定使用 OpenAI，並以本機公司清單查核股票身分。")
+    if os.name == "nt":
+        with st.popover("會員影片登入", icon=":material/lock:"):
+            st.caption("快速模式與進階模式使用同一個專用 Chrome 設定檔。先登入有會員資格的 YouTube 帳號，確認影片可播放，再關閉登入視窗並產生報告。")
+            if st.button("開啟登入用 Chrome", key="quick_member_login_browser"):
+                try:
+                    _open_quick_member_login_browser()
+                except (OSError, ValueError) as error:
+                    st.error(f"無法開啟登入瀏覽器：{error}")
+                else:
+                    st.success("已開啟專用 Chrome；完成登入後請先關閉該視窗。")
     count = st.number_input("本次影片數", min_value=1, max_value=10, value=1, step=1, key="quick_video_batch_count")
     st.session_state.setdefault("quick_video_report_batch_result", None)
     with st.form("quick_video_report_batch_form", border=False):
@@ -318,6 +332,23 @@ def _render_quick_video_report_page() -> None:
     if isinstance(result, QuickVideoReportBatchResult):
         _render_quick_video_report_batch_result(result)
     _render_correction_rules_manager()
+
+
+def _open_quick_member_login_browser() -> None:
+    profile = WINDOWS_BROWSER_PROFILE
+    profile.mkdir(parents=True, exist_ok=True)
+    chrome_candidates = (
+        shutil.which("chrome"),
+        *(str(Path(folder) / "Google" / "Chrome" / "Application" / "chrome.exe")
+          for folder in (os.getenv("PROGRAMFILES"), os.getenv("PROGRAMFILES(X86)"), os.getenv("LOCALAPPDATA")) if folder),
+    )
+    chrome_binary = next((candidate for candidate in chrome_candidates if candidate and Path(candidate).is_file()), None)
+    if chrome_binary is None:
+        raise ValueError("找不到 Chrome；請確認已安裝 Chrome。")
+    subprocess.Popen(
+        [chrome_binary, f"--user-data-dir={profile}", "--profile-directory=Default", "https://www.youtube.com/"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
 
 
 def _build_quick_video_browser_input(request: QuickVideoReportInput) -> BrowserSessionAsrInput:
@@ -1300,9 +1331,9 @@ def _advanced_youtube_caption_client(title: str, publisher: str) -> AvailableYou
     return AvailableYouTubeCaptionClient(
         title=title, channel=publisher,
         browser_config=SeleniumBrowserSessionConfig(
-            chrome_user_data_dir=Path(str(settings["chrome_user_data_dir"])),
-            chrome_binary_path=Path(str(settings["chrome_binary_path"])),
-            chromedriver_path=Path(str(settings["chromedriver_path"])),
+            chrome_user_data_dir=Path(str(settings["chrome_user_data_dir"])) if settings["chrome_user_data_dir"] else None,
+            chrome_binary_path=Path(str(settings["chrome_binary_path"])) if settings["chrome_binary_path"] else None,
+            chromedriver_path=Path(str(settings["chromedriver_path"])) if settings["chromedriver_path"] else None,
             headless=bool(settings["headless"]),
             settle_seconds=float(settings["settle_seconds"]),
         ),
