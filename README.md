@@ -88,7 +88,7 @@ Dashboard 只負責畫面與互動。行情取得、資料正規化、市場判�
 
 - **市場儀表板**：四個觀察區塊、市場摘要、五日行情、漲跌幅與月線 K 線圖。
 - **影音生成摘要報告**：快速模式可輸入 1～10 組影片連結、日期和名稱，循序產生個別報告；至少一份成功報告即可嘗試產生統計報告，失敗項目可單獨重試。YouTube 字幕優先讀 zh-TW，其次讀可用簡體中文字幕並轉繁體；都不可用才執行 OpenAI 音訊轉錄。進階模式提供兩段式逐字稿與報告流程，可輸入文字、既有 ASR JSON 或 PDF。
-- **人工查核與統計分析**：可將股票身分修正保存為本機規則，並將 ETF、海外股票、族群與非股票分類。統計排行依不同講者數、不同節目數、可追溯提及次數排列，畫面與 Markdown 同時顯示三項數字。
+- **人工查核與統計分析**：可將股票身分修正保存為本機規則，並將 ETF、海外股票、族群與非股票分類。統計排行依不同講者數、不同節目數、可追溯提及次數排列，未標示的講者不計入講者數；報告引文會與原文比對，找不到時標為待查證。畫面與 Markdown 同時顯示三項數字。
 - **SQLite 資料庫**：唯讀查看目前資料庫的資料表、欄位與分頁資料列。
 - **投顧影片 VLM 技術分析**：已提供影片截圖與逐字稿位置的操作頁；真實素材的端到端流程與模型判讀品質仍待人工驗收。
 - **每日復盤**：填寫盤前／盤後持股水位、交易紀錄、計畫符合度與檢討內容；可依日期儲存、覆寫、載入及下載 Markdown。
@@ -351,7 +351,7 @@ result = build_local_audio_research_source(
 - `MCP_SERVER_HOST`、`MCP_SERVER_PORT`：未來 MCP server。
 - `OPENAI_API_KEY`：OpenAI API project key；到 <https://platform.openai.com/api-keys> 建立後填入本機 `.env`。
 - `OPENAI_RESEARCH_ANALYSIS_MODEL`：研究彙整使用的 OpenAI 模型，預設 `gpt-4.1-mini`。
-- `OPENAI_RESEARCH_ANALYSIS_WEB_SEARCH`：OpenAI 研究彙整是否使用 web search，預設 `true`。
+- `OPENAI_RESEARCH_ANALYSIS_WEB_SEARCH`：OpenAI 研究彙整是否使用 web search，預設 `true`；設為 `false` 時，快速與進階模式都會關閉。
 - `OPENAI_VLM_MODEL`：VLM 頁的 OpenAI 模型，預設 `gpt-4.1-mini`。
 - `OPENAI_AUDIO_TRANSCRIPTION_MODEL`：OpenAI 音訊轉錄使用的模型，預設 `gpt-4o-mini-transcribe`。
 - `OPENAI_AUDIO_CHUNK_LENGTH_SECONDS`：音訊切段長度，預設 180 秒（3 分鐘）。

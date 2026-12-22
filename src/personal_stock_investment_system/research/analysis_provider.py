@@ -52,7 +52,7 @@ TECHNICAL_SIGNAL_EXAMPLES = (
 class ResearchAnalysisSettings:
     provider: ResearchAnalysisProviderName = "rule_based_fallback"
     model: str = ""
-    enable_web_search: bool = True
+    enable_web_search: bool | None = None  # None follows OPENAI_RESEARCH_ANALYSIS_WEB_SEARCH.
     report_style: ResearchReportStyle = "structured_report"
 
 

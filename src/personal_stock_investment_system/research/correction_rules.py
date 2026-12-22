@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+from personal_stock_investment_system.research.quote_check import QUOTE_ISSUE_TYPE
 from personal_stock_investment_system.research.sources import EntityClassification, ResearchReport
 from personal_stock_investment_system.research.stock_validation import TaiwanStockDirectory
 from personal_stock_investment_system.storage.migrations import run_sqlite_migrations
@@ -95,6 +96,8 @@ def apply_research_correction_rules(
     issues = list(report.verification_issues)
     classifications = list(report.entity_classifications)
     for issue in report.verification_issues:
+        if issue.item_type == QUOTE_ISSUE_TYPE:
+            continue
         raw_code, raw_name = parse_issue_target(issue.target)
         rule = active.get((raw_code, raw_name))
         if rule is None:

@@ -16,6 +16,7 @@ from personal_stock_investment_system.research.analysis_provider import (
 from personal_stock_investment_system.research.markdown import render_research_report
 from personal_stock_investment_system.research.output import ResearchReportOutputSettings, WrittenResearchReport, write_research_report_outputs
 from personal_stock_investment_system.research.pdf import build_pdf_research_source
+from personal_stock_investment_system.research.quote_check import verify_research_report_quotes
 from personal_stock_investment_system.research.sources import ResearchReport, ResearchSource, ResearchSourceImportResult
 from personal_stock_investment_system.research.stock_validation import (
     TaiwanStockDirectory,
@@ -142,6 +143,8 @@ def run_phase_one_research_source_analysis(
             analysis_result=analysis_result,
             statuses=tuple(statuses),
         )
+    report = verify_research_report_quotes(report)
+    analysis_result = replace(analysis_result, report=report)
     report_style = (analysis_settings or ResearchAnalysisSettings()).report_style
     if stock_directory is not None and report_style == "structured_report":
         _emit_progress(progress_callback, "stock_validation", "running", "正在查核股票代號與公司名稱並產生 Markdown。")

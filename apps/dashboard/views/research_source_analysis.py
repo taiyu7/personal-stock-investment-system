@@ -44,6 +44,7 @@ from personal_stock_investment_system.research import (
 )
 from personal_stock_investment_system.research.media import SeleniumBrowserSessionConfig, safe_filename
 from personal_stock_investment_system.research.entrypoint import AvailableYouTubeCaptionClient
+from personal_stock_investment_system.research.quote_check import QUOTE_ISSUE_TYPE
 from personal_stock_investment_system.research.batch_job import run_video_batch_job, terminate_video_batch_process
 from personal_stock_investment_system.storage import TaiwanStockRepository, sqlite_database_path
 
@@ -665,7 +666,7 @@ def _render_manual_review_panel(result: QuickVideoReportResult, *, batch_index: 
     pending = [
         (index, issue)
         for index, issue in enumerate(report.verification_issues)
-        if issue.status not in {"已查證", "已修正"}
+        if issue.status not in {"已查證", "已修正"} and issue.item_type != QUOTE_ISSUE_TYPE
     ]
     repository = _correction_rule_repository()
     directory = TaiwanStockRepository(sqlite_database_path()).load_directory()

@@ -334,9 +334,15 @@ def verify_research_report_stock_mentions(
     mentions = _report_mentions(report)
     results = {(code, name): verifier.verify(code, name) for code, name, _reference in mentions}
     references = {(code, name): reference for code, name, reference in mentions}
+
+    def verified_identity(item) -> dict[str, str]:
+        result = results.get((item.stock.strip(), item.company.strip()))
+        return {"stock": _verified_code(result, item.stock), "company": _verified_name(result, item.company)}
+
     issues = tuple(
         _verification_issue(result, references[(code, name)], directory.collected_at)
         for (code, name), result in results.items()
+        if name or not any(other_code == code and other_name for other_code, other_name in results)
     )
     related_name_results = {
         name: verifier.verify("", name)
@@ -356,18 +362,12 @@ def verify_research_report_stock_mentions(
     return replace(
         report,
         stock_opinions=tuple(
-            replace(
-                item,
-                stock=_verified_code(results.get((item.stock, item.company)), item.stock),
-                company=_verified_name(results.get((item.stock, item.company)), item.company),
-            )
-            for item in report.stock_opinions
+            replace(item, **verified_identity(item)) for item in report.stock_opinions
         ),
         stock_relations=tuple(
             replace(
                 item,
-                stock=_verified_code(results.get((item.stock, item.company)), item.stock),
-                company=_verified_name(results.get((item.stock, item.company)), item.company),
+                **verified_identity(item),
                 related_companies=tuple(
                     _verified_name(related_name_results.get(name), name) for name in item.related_companies
                 ),
@@ -375,12 +375,10 @@ def verify_research_report_stock_mentions(
             for item in report.stock_relations
         ),
         company_profiles=tuple(
-            replace(
-                item,
-                stock=_verified_code(results.get((item.stock, item.company)), item.stock),
-                company=_verified_name(results.get((item.stock, item.company)), item.company),
-            )
-            for item in report.company_profiles
+            replace(item, **verified_identity(item)) for item in report.company_profiles
+        ),
+        technical_notes=tuple(
+            replace(item, **verified_identity(item)) for item in report.technical_notes
         ),
         verification_issues=retained_issues + issues + related_name_issues,
     )
@@ -533,16 +531,13 @@ def _report_mentions(report: ResearchReport) -> tuple[tuple[str, str, SourceRefe
         *((item.stock, item.company, item.reference) for item in report.company_profiles),
         *((item.stock, item.company, item.reference) for item in report.technical_notes),
     )
-    mentions: dict[str, tuple[str, str, SourceReference | None]] = {}
+    mentions: dict[tuple[str, str], tuple[str, str, SourceReference | None]] = {}
     for code, name, reference in candidates:
         cleaned_code = code.strip()
         cleaned_name = name.strip()
         if not cleaned_code and not cleaned_name:
             continue
-        key = cleaned_code or f"name:{_normalize_name(cleaned_name)}"
-        existing = mentions.get(key)
-        if existing is None or (not existing[1] and cleaned_name):
-            mentions[key] = (cleaned_code, cleaned_name, reference)
+        mentions.setdefault((cleaned_code, cleaned_name), (cleaned_code, cleaned_name, reference))
     return tuple(mentions.values())
 
 
