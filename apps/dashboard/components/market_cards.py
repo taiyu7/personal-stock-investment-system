@@ -42,7 +42,7 @@ def render_candlestick_chart(rows: pd.DataFrame) -> None:
     wick = base.mark_rule().encode(y=alt.Y("最低價:Q", scale=alt.Scale(zero=False), axis=alt.Axis(title=None)), y2="最高價:Q")
     body = base.mark_bar(size=28).encode(y="開盤價:Q", y2="收盤價:Q")
     average = alt.Chart(rows).mark_line(color="#2563eb", point=True, strokeWidth=2).encode(x=alt.X("日期:N", sort=None), y=alt.Y("月線:Q", scale=alt.Scale(zero=False), axis=alt.Axis(title=None)))
-    st.altair_chart((wick + body + average).properties(height=180), use_container_width=True)
+    st.altair_chart((wick + body + average).properties(height=180), width="stretch")
 
 
 def render_snapshot_card(snapshot: QuoteSnapshot) -> None:
@@ -61,5 +61,5 @@ def render_snapshot_card(snapshot: QuoteSnapshot) -> None:
             "漲跌": rows["相對前日漲跌"].map(lambda value: "N/A" if pd.isna(value) else format_number(value)),
             "漲跌幅": rows["相對前日漲跌幅"].map(lambda value: "N/A" if pd.isna(value) else f"{value:+.2f}%"),
         })
-        st.dataframe(display_rows, hide_index=True, use_container_width=True, height=210)
+        st.dataframe(display_rows, hide_index=True, width="stretch", height=210)
         render_candlestick_chart(rows)

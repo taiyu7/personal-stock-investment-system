@@ -1,4 +1,5 @@
 import subprocess
+import sys
 from pathlib import Path
 
 from personal_stock_investment_system.research import (
@@ -242,6 +243,28 @@ def test_yt_dlp_downloader_builds_shell_free_command(tmp_path):
             str((tmp_path / "raw").resolve() / "%(title).200B.%(ext)s"),
             "https://cdn.example.test/index.m3u8",
         ]
+    ]
+
+
+def test_yt_dlp_downloader_keeps_python_module_prefix_when_headers_exist(tmp_path):
+    commands: list[list[str]] = []
+
+    def runner(command):
+        commands.append(list(command))
+        return subprocess.CompletedProcess(command, 0, stdout=str(tmp_path / "download.mp4"), stderr="")
+
+    downloader = YtDlpMediaDownloader(runner=runner)
+    downloader.download(
+        DiscoveredMediaRequest(
+            "https://cdn.example.test/index.m3u8",
+            headers=(("Referer", "https://example.test/member-video"),),
+        ),
+        tmp_path,
+    )
+
+    assert commands[0][:3] == [sys.executable, "-m", "yt_dlp"]
+    assert commands[0][-3:] == [
+        "--add-header", "Referer: https://example.test/member-video", "https://cdn.example.test/index.m3u8",
     ]
 
 

@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 from personal_stock_investment_system.research.youtube_captions import (
@@ -32,6 +33,7 @@ def test_fetch_prefers_traditional_chinese_caption_without_video_download(tmp_pa
 
     def runner(command, **kwargs):
         commands.append(command)
+        assert command[:3] == [sys.executable, "-m", "yt_dlp"]
         assert "--skip-download" in command
         if "--dump-single-json" in command:
             return subprocess.CompletedProcess(

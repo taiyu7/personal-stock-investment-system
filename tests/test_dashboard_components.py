@@ -1,9 +1,11 @@
 import pandas as pd
+from apps.dashboard.views import research_source_analysis as research_view
 
 from apps.dashboard.components import layout
 from apps.dashboard.components.layout import SIDEBAR_PAGES
 from apps.dashboard.components.market_cards import get_recent_trading_rows
 from pathlib import Path
+from datetime import date
 
 from apps.dashboard.views.research_source_analysis import (
     ANALYSIS_PROVIDER_OPTIONS,
@@ -13,8 +15,10 @@ from apps.dashboard.views.research_source_analysis import (
     _existing_media_candidates,
     _option_value,
     _safe_media_error,
+    build_advanced_transcript_stem,
     build_browser_asr_input,
 )
+from personal_stock_investment_system.research.quick_video_report import QuickVideoReportInput
 
 
 def test_recent_rows_calculates_change_from_previous_close():
@@ -91,9 +95,13 @@ def test_research_source_analysis_supports_transcript_json_and_provider_choice()
 
 
 def test_research_source_analysis_supports_browser_asr_provider_choice():
-    assert TRANSCRIPTION_PROVIDER_OPTIONS["只產生 WAV"] == "none"
-    assert TRANSCRIPTION_PROVIDER_OPTIONS["OpenAI"] == "openai"
-    assert TRANSCRIPTION_PROVIDER_OPTIONS["OpenVINO"] == "openvino"
+    assert TRANSCRIPTION_PROVIDER_OPTIONS == {"OpenAI": "openai", "OPENVINO(本機)": "openvino"}
+
+
+def test_advanced_transcript_name_matches_quick_mode_date_and_title_shape():
+    assert build_advanced_transcript_stem("台股盤勢", "", today=date(2026, 10, 24)) == "20261024-台股盤勢-逐字稿"
+    assert build_advanced_transcript_stem("理財達人秀", "", today=date(2026, 10, 23)) == "20261023-理財達人秀-逐字稿"
+    assert build_advanced_transcript_stem("台股盤勢", "自訂名稱", today=date(2026, 10, 24)) == "自訂名稱"
 
 
 def test_research_source_analysis_checks_asr_status_without_import_result_helper():
@@ -102,7 +110,7 @@ def test_research_source_analysis_checks_asr_status_without_import_result_helper
 
 
 def test_research_source_analysis_falls_back_when_segmented_control_returns_none():
-    assert _option_value(TRANSCRIPTION_PROVIDER_OPTIONS, None, "OpenAI") == "openai"
+    assert _option_value(TRANSCRIPTION_PROVIDER_OPTIONS, None, "OPENVINO(本機)") == "openvino"
     assert _option_value(INPUT_KIND_OPTIONS, None, "手動文字／逐字稿") == "manual_text"
     assert _option_value(ANALYSIS_PROVIDER_OPTIONS, "OpenAI", "本機規則 fallback") == "openai"
 
@@ -119,7 +127,7 @@ def test_research_source_analysis_builds_browser_asr_input_from_ui_values():
         headless=True,
         settle_seconds=3.0,
         playback_wait_seconds=20.0,
-        yt_dlp_cookies_from_browser=r" chrome:C:\Users\taiyu\AppData\Local\psis-browser-asr-profile\Default ",
+        yt_dlp_cookies_from_browser=r" chrome:C:\Profiles\member\Default ",
         yt_dlp_remote_components=" ejs:github ",
         yt_dlp_download_page_url=True,
         openvino_model_dir=r"data\local\openvino\breeze-asr-25-fp32",
@@ -136,7 +144,7 @@ def test_research_source_analysis_builds_browser_asr_input_from_ui_values():
     assert source_input.asr_provider == "openai"
     assert source_input.chrome_user_data_dir == Path(r"data\local\psis-browser-asr-debug-profile")
     assert source_input.headless is True
-    assert source_input.ytdlp_cookies_from_browser == r"chrome:C:\Users\taiyu\AppData\Local\psis-browser-asr-profile\Default"
+    assert source_input.ytdlp_cookies_from_browser == r"chrome:C:\Profiles\member\Default"
     assert source_input.ytdlp_remote_components == "ejs:github"
     assert source_input.ytdlp_download_page_url is True
     assert source_input.openvino_model_dir == Path(r"data\local\openvino\breeze-asr-25-fp32")
@@ -153,6 +161,34 @@ def test_research_source_analysis_redacts_sensitive_media_diagnostics():
     assert "secret" not in error
     assert "cookie=[redacted]" in error
     assert "?[redacted]" in error
+
+
+def test_quick_mode_uses_same_member_profile_for_browser_and_ytdlp(monkeypatch):
+    monkeypatch.setattr(research_view, "get_default_browser_asr_settings", lambda: research_view.WINDOWS_BROWSER_ASR_SETTINGS)
+    request = QuickVideoReportInput("https://www.youtube.com/watch?v=example", date(2026, 10, 24), "會員影片")
+
+    source_input = research_view._build_quick_video_browser_input(request)
+
+    assert source_input.chrome_user_data_dir == research_view.WINDOWS_BROWSER_PROFILE
+    assert source_input.ytdlp_cookies_from_browser == f"chrome:{research_view.WINDOWS_BROWSER_PROFILE / 'Default'}"
+    assert source_input.chromedriver_path is None
+    assert source_input.chrome_binary_path is None
+    assert source_input.ytdlp_download_page_url is True
+
+
+def test_quick_member_login_opens_the_same_profile(monkeypatch, tmp_path):
+    chrome = tmp_path / "chrome.exe"
+    chrome.write_bytes(b"")
+    profile = tmp_path / "member-profile"
+    launched = []
+    monkeypatch.setattr(research_view, "WINDOWS_BROWSER_PROFILE", profile)
+    monkeypatch.setattr(research_view.shutil, "which", lambda command: str(chrome))
+    monkeypatch.setattr(research_view.subprocess, "Popen", lambda *args, **kwargs: launched.append((args, kwargs)))
+
+    research_view._open_quick_member_login_browser()
+
+    assert profile.is_dir()
+    assert launched[0][0][0] == [str(chrome), f"--user-data-dir={profile}", "--profile-directory=Default", "https://www.youtube.com/"]
 
 
 def test_research_source_analysis_finds_only_nonempty_matching_media_files(tmp_path):

@@ -172,7 +172,7 @@ $env:PYTHONPATH = "src"
 常見位置：
 
 - Chrome：`C:\Program Files\Google\Chrome\Application\chrome.exe`
-- ChromeDriver：`data\local\chromedriver\chromedriver-win64\chromedriver.exe`
+- ChromeDriver：預設不指定固定路徑，由 Selenium 嘗試取得相容版本；只有自動取得失敗時才指定本機實際路徑。
 - 專用 debug profile：`data\local\psis-browser-asr-debug-profile`
 - yt-dlp cookies profile：`chrome:<browser-profile-path>`
 

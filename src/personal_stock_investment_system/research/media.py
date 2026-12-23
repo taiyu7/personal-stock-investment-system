@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -13,6 +14,7 @@ from urllib.parse import urlparse
 from personal_stock_investment_system.research.sources import SourceImportStatus
 
 MediaArtifactType = Literal["stream", "audio", "audio_wav", "video", "unknown"]
+YT_DLP_COMMAND = (sys.executable, "-m", "yt_dlp")
 
 
 @dataclass(frozen=True)
@@ -199,7 +201,7 @@ class YtDlpMediaDownloader:
         resolved_output_dir = output_dir.expanduser().resolve()
         resolved_output_dir.mkdir(parents=True, exist_ok=True)
         command = [
-            self.executable,
+            *(YT_DLP_COMMAND if self.executable == "yt-dlp" else (self.executable,)),
             "--no-progress",
             "--print",
             "after_move:filepath",
@@ -209,7 +211,7 @@ class YtDlpMediaDownloader:
             media_request.download_url or media_request.url,
         ]
         for key, value in media_request.headers:
-            command[1:1] = ["--add-header", f"{key}: {value}"]
+            command[-1:-1] = ["--add-header", f"{key}: {value}"]
         completed = run_checked_command(command, self.runner, "yt-dlp", "media_unavailable")
         output_path = last_stdout_path(completed.stdout, resolved_output_dir)
         return MediaArtifact(
