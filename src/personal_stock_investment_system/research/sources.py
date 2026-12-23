@@ -73,6 +73,7 @@ class SourceReference:
     locator: str = ""
     quote: str = ""
     confidence: str = "未判定"
+    quote_status: str = ""
 
     def display_locator(self) -> str:
         if self.locator:

@@ -9,8 +9,11 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
+from personal_stock_investment_system.research.quote_check import QUOTE_NOT_FOUND
 from personal_stock_investment_system.research.sources import ResearchReport
 from personal_stock_investment_system.research.stock_validation import TaiwanStockDirectory
+
+_UNIDENTIFIED_NAMES = {"", "未判定", "未提供", "未標示", "未知", "不明", "待查證"}
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,7 @@ class StockMentionEvidence:
     technical_note: str
     locator: str
     quote: str
+    quote_status: str = ""
 
 
 @dataclass(frozen=True)
@@ -73,7 +77,7 @@ def build_stock_consensus(
             if company is None or opinion.company.strip() != company.name or opinion.direction != direction:
                 continue
             locator = opinion.reference.display_locator() if opinion.reference else "未判定"
-            speaker = opinion.speaker.strip()
+            speaker = _identified_name(opinion.speaker)
             mention_key = (source.source_id, speaker, company.code, locator)
             if mention_key in seen_mentions:
                 continue
@@ -84,10 +88,11 @@ def build_stock_consensus(
             )
             evidence = StockMentionEvidence(
                 evidence_id=f"{'E' if direction == '偏多' else 'B'}{number:04d}", stock_code=company.code, company_name=company.name,
-                source_id=source.source_id, program=source.publisher.strip(), video_title=source.title,
+                source_id=source.source_id, program=_identified_name(source.publisher), video_title=source.title,
                 speaker=speaker, direction=opinion.direction, opinion=opinion.opinion,
                 rationale=opinion.rationale, technical_note=technical, locator=locator,
                 quote=opinion.reference.quote if opinion.reference else "",
+                quote_status=opinion.reference.quote_status if opinion.reference else "",
             )
             number += 1
             collected.setdefault(company.code, []).append(evidence)
@@ -120,6 +125,20 @@ def generate_statistical_report(
     titles = "、".join(_filename_title(report.source.title) for report in reports)
     filename = f"{current_date:%Y%m%d}-多來源統計分析報告({titles}).md"
     return StatisticalReportResult(markdown, filename, "openai", model_name)
+
+
+def _identified_name(value: str) -> str:
+    """Treat placeholders as missing so they never count as a speaker or program."""
+    name = value.strip()
+    return "" if name in _UNIDENTIFIED_NAMES else name
+
+
+def _evidence_label(evidence: StockMentionEvidence) -> str:
+    warning = "，引文在原文中找不到" if evidence.quote_status == QUOTE_NOT_FOUND else ""
+    return (
+        f"〔{evidence.evidence_id}〕{evidence.program or '節目未標示'}／{evidence.speaker or '講者未標示'}"
+        f"（{evidence.video_title}，{evidence.locator}{warning}）"
+    )
 
 
 def _filename_title(title: str) -> str:
@@ -255,8 +274,9 @@ def _render_statistical_markdown(
         f"- 納入報告：{len(reports)} 份",
         "- 排名順序：不同講者數 → 不同節目數 → 可追溯提及次數；同分依股票代號排序。",
         "- 股票身分：只納入官方上市／上櫃公司清單可確認的台股。",
+        "- 講者數只計入可辨識的講者；未標示者只計入提及次數。",
         "- 節目數只計入影片頁面可取得的頻道／發布者名稱；無法確認時不猜測，該來源不計入節目數。",
-        "- 資料來源：以下所有摘要僅根據已選取報告中的逐字稿分析結果，不查詢外部資料。", "",
+        "- 資料來源：以下摘要只彙整已選取的個別報告，統計時不另外查詢外部資料；個別報告產生時可能依設定使用網路搜尋。", "",
         "## 下一個交易日多頭股票 Top 10", "",
     ]
     if not consensus:
@@ -275,10 +295,7 @@ def _render_statistical_markdown(
             f"- 技術與防守點：{narrative.get('technical_defense', '來源未提供足夠技術防守依據。')}",
         ])
         references = [e for e in item.evidence if e.direction == "偏多"]
-        lines.append("- 證據：" + "；".join(
-            f"〔{e.evidence_id}〕{e.program or '節目未標示'}／{e.speaker or '講者未標示'}（{e.video_title}，{e.locator}）"
-            for e in references
-        ))
+        lines.append("- 證據：" + "；".join(_evidence_label(e) for e in references))
         lines.append("")
     lines.extend(["## 其餘偏多個股", ""])
     others = [item for item in consensus[10:]]
@@ -295,7 +312,7 @@ def _render_statistical_markdown(
         lines.append(
             f"- {item.company_name}（{item.stock_code}）：講者 {item.speaker_count}、節目 {item.program_count}、提及 {item.mention_count} 次。"
             + " 證據："
-            + "；".join(f"〔{e.evidence_id}〕{e.program or '節目未標示'}／{e.speaker or '講者未標示'}（{e.video_title}，{e.locator}）" for e in item.evidence)
+            + "；".join(_evidence_label(e) for e in item.evidence)
         )
     bull_codes = {item.stock_code for item in consensus}
     both = bull_codes & {item.stock_code for item in bearish}

@@ -6,6 +6,7 @@ import multiprocessing
 from queue import Empty
 from io import BytesIO
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -43,6 +44,7 @@ from personal_stock_investment_system.research import (
 )
 from personal_stock_investment_system.research.media import SeleniumBrowserSessionConfig, safe_filename
 from personal_stock_investment_system.research.entrypoint import AvailableYouTubeCaptionClient
+from personal_stock_investment_system.research.quote_check import QUOTE_ISSUE_TYPE
 from personal_stock_investment_system.research.batch_job import run_video_batch_job, terminate_video_batch_process
 from personal_stock_investment_system.storage import TaiwanStockRepository, sqlite_database_path
 
@@ -66,9 +68,8 @@ REPORT_STYLE_OPTIONS = {
 }
 
 TRANSCRIPTION_PROVIDER_OPTIONS = {
-    "只產生 WAV": "none",
     "OpenAI": "openai",
-    "OpenVINO": "openvino",
+    "OPENVINO(本機)": "openvino",
 }
 
 DEFAULT_BROWSER_ASR_SETTINGS = {
@@ -111,6 +112,13 @@ def get_default_browser_asr_settings() -> dict[str, str | float]:
 
 def _option_value(options: dict[str, str], label: str | None, default_label: str) -> str:
     return options.get(label or default_label, options[default_label])
+
+
+def build_advanced_transcript_stem(title: str, custom_stem: str, *, today: date | None = None) -> str:
+    if custom_stem.strip():
+        return safe_filename(custom_stem.strip())
+    name = safe_filename(title.strip()) if title.strip() else "影片"
+    return f"{(today or date.today()):%Y%m%d}-{name}-逐字稿"
 
 
 def build_browser_asr_input(
@@ -216,6 +224,11 @@ def _store_transcript_result(result: BrowserSessionAsrResult, page_url: str) -> 
     if result.transcription is not None and result.transcription.transcript_path is not None:
         st.session_state["research_asr_transcript_json_path"] = str(result.transcription.transcript_path)
         st.session_state["research_asr_source_url"] = page_url.strip()
+
+
+def _store_advanced_video_metadata(title: str, published_date: date | None) -> None:
+    st.session_state["research_asr_title"] = title.strip()
+    st.session_state["research_asr_published_date"] = published_date
 
 
 def render_research_source_analysis_page() -> None:
@@ -653,7 +666,7 @@ def _render_manual_review_panel(result: QuickVideoReportResult, *, batch_index: 
     pending = [
         (index, issue)
         for index, issue in enumerate(report.verification_issues)
-        if issue.status not in {"已查證", "已修正"}
+        if issue.status not in {"已查證", "已修正"} and issue.item_type != QUOTE_ISSUE_TYPE
     ]
     repository = _correction_rule_repository()
     directory = TaiwanStockRepository(sqlite_database_path()).load_directory()
@@ -868,12 +881,20 @@ def _render_quick_video_report_result(result: QuickVideoReportResult) -> None:
 
 def _render_advanced_research_source_analysis_page() -> None:
     st.markdown("#### 進階模式")
-    st.caption("輸入逐字稿、PDF 或公開影片來源，產生固定格式研究報告。")
+    st.caption("可先產生逐字稿，再拿逐字稿產生報告；已有文字、JSON 或 PDF 時可直接打開第二步。")
+    with st.expander("1. 取得逐字稿", expanded=False, icon=":material/subtitles:"):
+        _render_advanced_transcription_section()
+    with st.expander("2. 產生研究報告", expanded=False, icon=":material/description:"):
+        _render_advanced_report_section()
 
-    st.markdown("### 1. 取得逐字稿")
-    st.caption("YouTube 影片優先使用 zh-TW 字幕，其次使用簡體字幕並轉為繁體；兩者都沒有時才從音訊產生逐字稿。")
+
+def _render_advanced_transcription_section() -> None:
+    st.caption("YouTube 影片優先使用繁體字幕，其次使用簡體字幕並轉為繁體；兩者都沒有時才下載音訊轉錄。")
+
     st.session_state.setdefault("research_asr_transcript_json_path", "")
     st.session_state.setdefault("research_asr_source_url", "")
+    st.session_state.setdefault("research_asr_title", "")
+    st.session_state.setdefault("research_asr_published_date", None)
     browser_asr_settings = get_default_browser_asr_settings()
 
     with st.form("browser_asr_form"):
@@ -883,50 +904,72 @@ def _render_advanced_research_source_analysis_page() -> None:
             placeholder="https://www.youtube.com/watch?v=...",
         )
         transcription_label = st.segmented_control(
-            "轉錄 provider",
+            "轉錄工具",
             tuple(TRANSCRIPTION_PROVIDER_OPTIONS),
-            default="OpenAI",
-            help="OpenAI 適合直接產生逐字稿；OpenVINO 適合本機模型；只產生 WAV 則先不做 ASR。",
+            default="OPENVINO(本機)",
+            help="OpenAI 使用雲端語音辨識；OpenVINO 使用本機 Breeze-ASR-25 模型。Docker／Linux 須自行確認 OpenVINO 模型與裝置可用。",
         )
-        transcription_provider = _option_value(TRANSCRIPTION_PROVIDER_OPTIONS, transcription_label, "OpenAI")
+        transcription_provider = _option_value(TRANSCRIPTION_PROVIDER_OPTIONS, transcription_label, "OPENVINO(本機)")
         if transcription_provider == "openai":
             st.info(
                 "OpenAI 轉錄會先把長音檔依 chunk 秒數切段。chunk 越短通常越能降低長段漏字或截斷風險，但 API 呼叫次數會增加。"
             )
-        elif transcription_provider == "openvino":
-            st.info("OpenVINO 走本機模型，不會使用 OpenAI transcription prompt。")
-        output_stem = st.text_input("輸出檔名前綴", value="manual-verify-dashboard-asr")
-        browser_title = st.text_input("逐字稿標題", value="")
+        video_date = st.date_input(
+            "影片日期（選填）", value=None, format="YYYY-MM-DD",
+            help="填寫後會用於逐字稿檔名，與快速模式的日期格式一致；留空則用今天日期。",
+        )
+        browser_title = st.text_input("影片名稱／逐字稿標題", value="")
+        output_stem = st.text_input(
+            "逐字稿檔名前綴（選填）",
+            value="",
+            placeholder=f"例如：{date.today():%Y%m%d}-台股盤勢-逐字稿",
+            help="留空時自動使用今日日期與影片名稱，格式與快速模式的日期－影片名稱一致。",
+        )
+        st.caption("留空會自動命名；實際音訊與逐字稿檔案仍會加上格式或模型後綴。")
 
-        with st.expander("瀏覽器與下載設定", expanded=False):
+        with st.popover("瀏覽器與下載設定", icon=":material/tune:"):
+            st.caption("一般公開影片可沿用預設值；這些設定影響影片取得，不影響辨識模型。")
             chrome_user_data_dir = st.text_input(
-                "Chrome user data dir",
+                "Chrome 使用者資料夾",
                 value=str(browser_asr_settings["chrome_user_data_dir"]),
+                help="瀏覽器專用設定與登入狀態的資料夾；公開影片通常不用修改。",
             )
             chrome_binary_path = st.text_input(
-                "Chrome binary path",
+                "Chrome／Chromium 程式路徑",
                 value=str(browser_asr_settings["chrome_binary_path"]),
+                help="啟動瀏覽器的執行檔。Docker 預設是 /usr/bin/chromium。",
             )
             chromedriver_path = st.text_input(
-                "ChromeDriver path",
+                "ChromeDriver 路徑",
                 value=str(browser_asr_settings["chromedriver_path"]),
+                help="讓程式控制 Chrome／Chromium 的驅動程式。",
             )
-            headless = st.checkbox("Headless browser", value=bool(browser_asr_settings["headless"]))
-            yt_dlp_download_page_url = st.checkbox("yt-dlp 直接下載頁面 URL", value=True)
+            headless = st.checkbox(
+                "背景執行瀏覽器（不顯示視窗）", value=bool(browser_asr_settings["headless"]),
+                help="Docker 中通常需要勾選；Windows 本機若要看瀏覽器操作可取消。",
+            )
+            yt_dlp_download_page_url = st.checkbox(
+                "yt-dlp 直接下載頁面 URL", value=True,
+                help="下載時把影片頁面網址交給 yt-dlp；通常維持勾選即可。",
+            )
             yt_dlp_cookies_from_browser = st.text_input(
-                "yt-dlp cookies from browser",
+                "yt-dlp 使用的瀏覽器登入資料（選填）",
                 value=str(browser_asr_settings["yt_dlp_cookies_from_browser"]),
+                placeholder="chrome:<已登入且可由執行環境讀取的 profile 路徑>",
+                help="公開影片留空。會員影片須填有權存取該影片的 Chrome profile，格式為 chrome:<路徑>；Docker 不能直接讀 Windows AppData 的登入資料。",
             )
             yt_dlp_remote_components = st.text_input(
-                "yt-dlp remote components",
+                "yt-dlp 遠端元件",
                 value=str(browser_asr_settings["yt_dlp_remote_components"]),
+                help="例如 ejs:github，供 yt-dlp 在需要時取得 YouTube 解碼元件；一般維持預設。",
             )
             settle_seconds = st.number_input(
-                "瀏覽器等待秒數",
+                "頁面載入後等待秒數",
                 min_value=0.0,
                 max_value=60.0,
                 value=float(browser_asr_settings["settle_seconds"]),
                 step=1.0,
+                help="進入頁面後，先等待指定秒數再尋找媒體。",
             )
             playback_wait_seconds = st.number_input(
                 "播放等待秒數",
@@ -934,42 +977,67 @@ def _render_advanced_research_source_analysis_page() -> None:
                 max_value=120.0,
                 value=float(browser_asr_settings["playback_wait_seconds"]),
                 step=1.0,
+                help="啟動播放後等待媒體請求出現的時間。",
             )
 
-        with st.expander("ASR provider 設定", expanded=False):
-            openai_transcription_model = st.text_input(
-                "OpenAI transcription model",
-                value=os.getenv("OPENAI_AUDIO_TRANSCRIPTION_MODEL", DEFAULT_OPENAI_TRANSCRIPTION_MODEL),
-                help="可手動切換 OpenAI ASR 模型；預設使用成本較低的 gpt-4o-mini-transcribe。",
+        with st.popover("語音辨識模型設定", icon=":material/settings_voice:"):
+            st.caption("OpenAI 與 OpenVINO 各用自己的設定；未選到的工具設定不會參與本次轉錄。")
+            st.html("""
+                <style>
+                .st-key-asr-openai-panel {
+                    background: color-mix(in srgb, #3b82f6 12%, transparent);
+                    border: 1px solid color-mix(in srgb, #3b82f6 30%, transparent);
+                    border-radius: 0.75rem;
+                    padding: 0.75rem 1rem;
+                }
+                .st-key-asr-openvino-panel {
+                    background: color-mix(in srgb, #16a34a 12%, transparent);
+                    border: 1px solid color-mix(in srgb, #16a34a 30%, transparent);
+                    border-radius: 0.75rem;
+                    padding: 0.75rem 1rem;
+                }
+                </style>
+            """)
+            with st.container(key="asr-openai-panel"):
+                st.markdown("**OpenAI｜雲端轉錄**")
+                openai_transcription_model = st.text_input(
+                    "OpenAI transcription model",
+                    value=os.getenv("OPENAI_AUDIO_TRANSCRIPTION_MODEL", DEFAULT_OPENAI_TRANSCRIPTION_MODEL),
+                    help="可手動切換 OpenAI ASR 模型；預設使用成本較低的 gpt-4o-mini-transcribe。",
+                )
+                openai_chunk_length_seconds = st.number_input(
+                    "OpenAI chunk 秒數",
+                    min_value=30.0,
+                    max_value=900.0,
+                    value=float(os.getenv("OPENAI_AUDIO_CHUNK_LENGTH_SECONDS", DEFAULT_OPENAI_CHUNK_LENGTH_SECONDS)),
+                    step=30.0,
+                    help="可手動調整。建議先用 180 秒；若逐字稿仍漏很多股票，可試 120 秒。",
+                )
+                if openai_chunk_length_seconds <= 180:
+                    st.info("目前 chunk 設定偏保守，適合台股影片這種專有名詞密集的內容。")
+                else:
+                    st.warning("chunk 超過 180 秒時，長段內容較容易漏掉細節；若發現股票缺漏，先改回 120 或 180 秒。")
+                openai_transcription_prompt = st.text_area(
+                    "OpenAI transcription prompt",
+                    value=os.getenv("OPENAI_AUDIO_TRANSCRIPTION_PROMPT", ""),
+                    height=90,
+                    help="僅選 OpenAI 時使用；可手動提示專有詞。#59 自動詞彙表尚未接入 ASR；現有公司清單只用於轉錄後的股票身分查核。",
+                )
+            with st.container(key="asr-openvino-panel"):
+                st.markdown("**OpenVINO｜本機轉錄**")
+                openvino_model_dir = st.text_input(
+                    "OpenVINO 模型目錄",
+                    value=str(browser_asr_settings["openvino_model_dir"]),
+                    help="只在選 OpenVINO 時使用；預設指向 Windows 本機的 Breeze-ASR-25 FP32 模型。Docker／Linux 須改成執行環境內可讀的路徑。",
+                )
+                openvino_device = st.text_input(
+                    "OpenVINO 裝置", value=str(browser_asr_settings["openvino_device"]),
+                    help="GPU 代表用可用的顯示晶片；需要排查時才改成 CPU。",
+                )
+            language = st.text_input(
+                "語言代碼（兩種工具共用）", value=str(browser_asr_settings["language"]),
+                help="zh 表示中文語音辨識的語言提示；OpenAI 與 OpenVINO 都會使用。",
             )
-            openai_chunk_length_seconds = st.number_input(
-                "OpenAI chunk 秒數",
-                min_value=30.0,
-                max_value=900.0,
-                value=float(os.getenv("OPENAI_AUDIO_CHUNK_LENGTH_SECONDS", DEFAULT_OPENAI_CHUNK_LENGTH_SECONDS)),
-                step=30.0,
-                help="可手動調整。建議先用 180 秒；若逐字稿仍漏很多股票，可試 120 秒。",
-            )
-            if openai_chunk_length_seconds <= 180:
-                st.info("目前 chunk 設定偏保守，適合台股影片這種專有名詞密集的內容。")
-            else:
-                st.warning("chunk 超過 180 秒時，長段內容較容易漏掉細節；若發現股票缺漏，先改回 120 或 180 秒。")
-            openai_transcription_prompt = st.text_area(
-                "OpenAI transcription prompt",
-                value=os.getenv("OPENAI_AUDIO_TRANSCRIPTION_PROMPT", ""),
-                height=90,
-                help="這裡只提示 ASR 可能出現的詞彙，讓逐字稿更準；股票代碼查核會由 #58 的腳本處理。",
-            )
-            if openai_transcription_prompt.strip():
-                st.info("這段 prompt 會送進 OpenAI transcription API，用來降低台股專有詞誤聽。它不會驗證股票代碼。")
-            else:
-                st.warning("目前沒有 ASR prompt；#59 詞彙表完成前，可先手動貼常見公司名、代碼與產業詞。")
-            openvino_model_dir = st.text_input(
-                "OpenVINO model dir",
-                value=str(browser_asr_settings["openvino_model_dir"]),
-            )
-            openvino_device = st.text_input("OpenVINO device", value=str(browser_asr_settings["openvino_device"]))
-            language = st.text_input("語言", value=str(browser_asr_settings["language"]))
 
         if transcription_provider == "openai" and not os.getenv("OPENAI_API_KEY"):
             st.warning("尚未設定 OPENAI_API_KEY；OpenAI 轉錄會失敗。")
@@ -981,10 +1049,11 @@ def _render_advanced_research_source_analysis_page() -> None:
             st.error("請先輸入影片 URL。")
         else:
             try:
+                resolved_output_stem = build_advanced_transcript_stem(browser_title, output_stem, today=video_date)
                 browser_asr_result = run_browser_session_asr_pipeline(
                     build_browser_asr_input(
                         page_url=browser_page_url,
-                        output_stem=output_stem,
+                        output_stem=resolved_output_stem,
                         title=browser_title,
                         asr_provider=transcription_provider,
                         chrome_user_data_dir=chrome_user_data_dir,
@@ -1009,9 +1078,11 @@ def _render_advanced_research_source_analysis_page() -> None:
             else:
                 _render_browser_asr_status(browser_asr_result)
                 _store_transcript_result(browser_asr_result, browser_page_url)
+                if browser_asr_result.transcription is not None and browser_asr_result.transcription.status == "available":
+                    _store_advanced_video_metadata(browser_title, video_date)
 
     if transcribe_submitted and "browser_asr_result" in locals() and not browser_asr_result.is_available():
-        media_candidates = _existing_media_candidates(output_stem)
+        media_candidates = _existing_media_candidates(build_advanced_transcript_stem(browser_title, output_stem, today=video_date))
         if media_candidates:
             st.warning("偵測到同名媒體檔，無須重新下載即可接續 WAV 與 ASR。")
             selected_media_path = st.selectbox(
@@ -1025,7 +1096,7 @@ def _render_advanced_research_source_analysis_page() -> None:
                     resumed_result = run_existing_media_asr_pipeline(
                         build_browser_asr_input(
                             page_url=browser_page_url,
-                            output_stem=output_stem,
+                            output_stem=build_advanced_transcript_stem(browser_title, output_stem, today=video_date),
                             title=browser_title,
                             asr_provider=transcription_provider,
                             chrome_user_data_dir=chrome_user_data_dir,
@@ -1048,13 +1119,23 @@ def _render_advanced_research_source_analysis_page() -> None:
                     )
                 _render_browser_asr_status(resumed_result)
                 _store_transcript_result(resumed_result, browser_page_url)
+                if resumed_result.transcription is not None and resumed_result.transcription.status == "available":
+                    _store_advanced_video_metadata(browser_title, video_date)
 
-    st.markdown("### 2. 產生研究報告")
+
+def _render_advanced_report_section() -> None:
     default_input_label = _selected_input_label_from_transcript(st.session_state["research_asr_transcript_json_path"])
     input_label = st.segmented_control("來源類型", tuple(INPUT_KIND_OPTIONS), default=default_input_label)
     input_kind = _option_value(INPUT_KIND_OPTIONS, input_label, default_input_label)
 
-    title = st.text_input("標題", value="")
+    title = st.text_input("標題", value=st.session_state.get("research_asr_title", ""))
+    published_date = st.date_input(
+        "來源日期（選填）",
+        value=st.session_state.get("research_asr_published_date"),
+        format="YYYY-MM-DD",
+        help="填寫後報告檔名使用這個日期；留空則使用今天日期。",
+    )
+    st.caption(f"報告檔名範例：{date.today():%Y-%m-%d}_youtube_public_台股盤勢.md；日期、來源類型與標題會依本次輸入調整。")
     publisher = st.text_input("發布者／頻道／機構", value="")
     speaker = st.text_input("主要講者", value="")
     notes = st.text_area("備註", value="", height=80)
@@ -1071,7 +1152,7 @@ def _render_advanced_research_source_analysis_page() -> None:
         transcript_json_value = st.text_input(
             "ASR 逐字稿 JSON 路徑",
             value=st.session_state["research_asr_transcript_json_path"],
-            placeholder=r"data\processed\asr-transcripts\openvino\manual-verify-001-asr.json",
+            placeholder=rf"data\processed\asr-transcripts\openvino\{date.today():%Y%m%d}-台股盤勢-逐字稿-16k-mono.json",
         )
         transcript_json_path = Path(transcript_json_value) if transcript_json_value.strip() else None
         source_url = st.text_input("原始影片 URL", value=st.session_state["research_asr_source_url"])
@@ -1171,6 +1252,7 @@ def _render_advanced_research_source_analysis_page() -> None:
                     source_url=source_url,
                     publisher=publisher,
                     speaker=speaker,
+                    published_date=published_date.isoformat() if published_date is not None else "",
                     notes=notes,
                 ),
                 output_settings=output_settings,
@@ -1181,6 +1263,7 @@ def _render_advanced_research_source_analysis_page() -> None:
                 ),
                 youtube_client=_advanced_youtube_caption_client(title, publisher) if input_kind == "youtube_public" else None,
                 stock_directory=stock_directory,
+                report_date=published_date,
             )
         except Exception as error:  # noqa: BLE001 - Streamlit page should show recoverable user input errors.
             st.error(str(error))
